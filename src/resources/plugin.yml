@@ -1,0 +1,26 @@
+name: GrandLandReports
+version: 1.0.1
+main: com.grandland.reports.GrandLandReportsPlugin
+api-version: '1.21'
+author: GrandLand
+description: Unified offline sales, shop, buy-order, and tax summaries on join with full interactive web reports.
+
+commands:
+  reports:
+    description: View your latest offline activity report and web link.
+    usage: /reports [reload]
+    aliases: [myreports, salesreport, summary]
+    permission: grandlandreports.use
+  link:
+    description: Link your Minecraft account to Discord and grandland.net in 1 click.
+    usage: /link
+    aliases: [linkaccount, weblink]
+    permission: grandlandreports.use
+
+permissions:
+  grandlandreports.use:
+    description: Allows viewing personal activity reports and join summaries.
+    default: true
+  grandlandreports.admin:
+    description: Allows reloading GrandLandReports and testing reports.
+    default: op
