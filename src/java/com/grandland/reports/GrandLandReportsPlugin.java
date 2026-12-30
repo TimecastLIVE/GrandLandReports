@@ -6,6 +6,7 @@ import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.command.Command;
@@ -19,7 +20,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -28,6 +31,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,6 +62,8 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
     private File linkTokensDir;
     private File reportsIndexFile;
     private File eventsLogFile;
+    private File livePlayersFile;
+    private BukkitTask livePlayersTask;
 
     private final Map<UUID, List<ReportEvent>> pendingEvents = new HashMap<>();
     private final Map<UUID, LastReportMeta> lastReports = new HashMap<>();
@@ -73,6 +79,7 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
         this.linkTokensDir = new File(getDataFolder(), "link-tokens");
         this.reportsIndexFile = new File(getDataFolder(), "reports-index.jsonl");
         this.eventsLogFile = new File(getDataFolder(), "events.jsonl");
+        this.livePlayersFile = new File(getDataFolder(), "live-players.json");
         if (!reportsDir.exists()) {
             reportsDir.mkdirs();
         }
@@ -92,14 +99,83 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
             getCommand("link").setTabCompleter(this);
         }
 
+        this.livePlayersTask = Bukkit.getScheduler().runTaskTimer(this, this::exportLivePlayersSnapshot, 40L, 60L);
+
         getLogger().info("GrandLandReports v" + getDescription().getVersion()
             + " enabled (" + pendingEvents.size() + " players with pending offline events).");
     }
 
     @Override
     public void onDisable() {
+        if (livePlayersTask != null) {
+            livePlayersTask.cancel();
+            livePlayersTask = null;
+        }
         savePendingData();
         instance = null;
+    }
+
+    private void exportLivePlayersSnapshot() {
+        final StringBuilder sb = new StringBuilder(1024);
+        long now = System.currentTimeMillis();
+        sb.append("{\"updatedAt\":").append(now).append(",\"players\":[");
+        boolean first = true;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Location loc = p.getLocation();
+            String world = loc.getWorld() != null ? loc.getWorld().getName() : "world";
+            double maxHp = p.getMaxHealth();
+            ItemStack main = p.getInventory().getItemInMainHand();
+            String heldItem = (main != null && !main.getType().isAir()) ? main.getType().name() : "";
+            String vehicle = p.getVehicle() != null ? p.getVehicle().getType().name() : "";
+
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('{')
+                .append("\"uuid\":\"").append(p.getUniqueId()).append("\",")
+                .append("\"name\":\"").append(jsonEsc(p.getName())).append("\",")
+                .append("\"world\":\"").append(jsonEsc(world)).append("\",")
+                .append("\"x\":").append(round1(loc.getX())).append(',')
+                .append("\"y\":").append(round1(loc.getY())).append(',')
+                .append("\"z\":").append(round1(loc.getZ())).append(',')
+                .append("\"yaw\":").append(round1(loc.getYaw())).append(',')
+                .append("\"pitch\":").append(round1(loc.getPitch())).append(',')
+                .append("\"health\":").append(round1(p.getHealth())).append(',')
+                .append("\"maxHealth\":").append(round1(maxHp)).append(',')
+                .append("\"food\":").append(p.getFoodLevel()).append(',')
+                .append("\"level\":").append(p.getLevel()).append(',')
+                .append("\"gamemode\":\"").append(p.getGameMode().name()).append("\",")
+                .append("\"flying\":").append(p.isFlying()).append(',')
+                .append("\"sneaking\":").append(p.isSneaking()).append(',')
+                .append("\"ping\":").append(p.getPing()).append(',')
+                .append("\"vehicle\":\"").append(jsonEsc(vehicle)).append("\",")
+                .append("\"heldItem\":\"").append(jsonEsc(heldItem)).append("\"")
+                .append('}');
+        }
+        sb.append("]}");
+        final String payload = sb.toString();
+        final File target = this.livePlayersFile;
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                File tmp = new File(target.getParentFile(), "live-players.json.tmp");
+                Files.writeString(tmp.toPath(), payload, StandardCharsets.UTF_8);
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException ex) {
+                try {
+                    File tmp = new File(target.getParentFile(), "live-players.json.tmp");
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException ignored) {
+                }
+            }
+        });
+    }
+
+    private static double round1(double v) {
+        return Math.round(v * 10.0) / 10.0;
+    }
+
+    private static String jsonEsc(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "");
     }
 
     private void loadSettings() {
