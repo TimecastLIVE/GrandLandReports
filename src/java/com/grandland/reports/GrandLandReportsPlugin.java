@@ -880,34 +880,62 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
             ? String.join(" ", Arrays.copyOfRange(args, 3, args.length)).trim()
             : "Discord";
 
-        // Link directly in DiscordSRV via reflection (persists accounts.aof + triggers role sync!)
-        boolean linkedSrv = false;
-        try {
-            org.bukkit.plugin.Plugin dsrv = Bukkit.getPluginManager().getPlugin("DiscordSRV");
-            if (dsrv != null && dsrv.isEnabled()) {
-                Object alm = dsrv.getClass().getMethod("getAccountLinkManager").invoke(dsrv);
-                if (alm != null) {
-                    alm.getClass().getMethod("link", String.class, UUID.class).invoke(alm, discordId, mcUuid);
-                    linkedSrv = true;
-                }
-            }
-        } catch (Throwable t) {
-            getLogger().warning("DiscordSRV link reflection failed for " + mcUuid + ": " + t.getMessage());
-        }
-
-        // Remove any link tokens belonging to this UUID
+        // Remove any link tokens belonging to this UUID immediately
         deleteLinkTokensForUuid(mcUuid.toString().toLowerCase(Locale.ROOT));
 
-        Player online = Bukkit.getPlayer(mcUuid);
-        if (online != null && online.isOnline()) {
-            online.sendMessage(color("&8[&aGrand Land&8] &a✔ Account linked to &9Discord (&f" + discordName
-                + "&9) &a& &6grandland.net&a! Your rank roles, My Dashboard, Reports & &e/ask &aare now unlocked."));
-            online.playSound(online.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
-        }
+        // Link asynchronously (matches DiscordSRV's CommandLink.execute) so afterLink()
+        // never throws on the main server thread after unlinking the old entry.
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            boolean linkedSrv = false;
+            boolean alreadyLinked = false;
+            String linkError = null;
+            try {
+                org.bukkit.plugin.Plugin dsrv = Bukkit.getPluginManager().getPlugin("DiscordSRV");
+                if (dsrv != null && dsrv.isEnabled()) {
+                    Object alm = dsrv.getClass().getMethod("getAccountLinkManager").invoke(dsrv);
+                    if (alm != null) {
+                        Object existing = alm.getClass().getMethod("getDiscordId", UUID.class).invoke(alm, mcUuid);
+                        if (existing != null && discordId.equals(String.valueOf(existing))) {
+                            linkedSrv = true;
+                            alreadyLinked = true;
+                        } else {
+                            alm.getClass().getMethod("link", String.class, UUID.class).invoke(alm, discordId, mcUuid);
+                            linkedSrv = true;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Throwable cause = (t instanceof java.lang.reflect.InvocationTargetException ite && ite.getCause() != null)
+                    ? ite.getCause()
+                    : t;
+                linkError = cause.getClass().getSimpleName() + ": " + cause.getMessage();
+                getLogger().warning("DiscordSRV async link failed for " + mcUuid + ": " + linkError);
+            }
 
-        getLogger().info("Completed 1-click link: " + mcUuid + " <-> Discord " + discordId
-            + " (" + discordName + "), DiscordSRV=" + linkedSrv);
-        sender.sendMessage("Linked " + mcUuid + " <-> " + discordId + " (DiscordSRV=" + linkedSrv + ")");
+            final boolean finalLinkedSrv = linkedSrv;
+            final boolean finalAlreadyLinked = alreadyLinked;
+            final String finalLinkError = linkError;
+
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (!finalLinkedSrv && finalLinkError != null) {
+                    getLogger().info("Falling back to 'discordsrv link' console command for " + mcUuid);
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "discordsrv link " + mcUuid + " " + discordId);
+                }
+
+                Player online = Bukkit.getPlayer(mcUuid);
+                if (online != null && online.isOnline()) {
+                    online.sendMessage(color("&8[&aGrand Land&8] &a✔ Account linked to &9Discord (&f" + discordName
+                        + "&9) &a& &6grandland.net&a! Your rank roles, My Dashboard, Reports & &e/ask &aare now unlocked."));
+                    online.playSound(online.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
+                }
+
+                getLogger().info("Completed 1-click link: " + mcUuid + " <-> Discord " + discordId
+                    + " (" + discordName + "), DiscordSRV=" + finalLinkedSrv
+                    + (finalAlreadyLinked ? " (already linked)" : ""));
+            });
+        });
+
+        sender.sendMessage("Queued link " + mcUuid + " <-> " + discordId);
         return true;
     }
 
