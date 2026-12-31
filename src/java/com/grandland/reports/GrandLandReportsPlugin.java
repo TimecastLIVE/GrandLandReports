@@ -448,6 +448,11 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
             case "tax_paid" -> sb.append("&7Property tax paid &f(").append(ev.item).append(")");
             case "tax_unpaid" -> sb.append("&cUnpaid property tax! &e").append(ev.item);
             case "tax_frozen" -> sb.append("&4Claim FROZEN for unpaid tax: &c").append(ev.item);
+            case "savings_interest" -> sb.append("&aSavings interest earned");
+            case "savings_fee" -> sb.append("&e").append(ev.item);
+            case "dormancy_sweep" -> sb.append("&eChecking swept to Savings (30d dormant)");
+            case "tax_overdraft" -> sb.append("&7Savings overdraft for property tax &f(").append(ev.item).append(")");
+            case "company_vault_fee" -> sb.append("&eCompany idle treasury fee &f(").append(ev.item).append(")");
             default -> sb.append("&f").append(qtyPrefix).append(ev.item);
         }
 
@@ -466,6 +471,7 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
             case "order" -> "&a[Order]";
             case "sellchest" -> "&d[Auto-Sell]";
             case "tax" -> "&c[Tax]";
+            case "bank" -> "&2[Bank]";
             default -> "&7[Activity]";
         };
     }
