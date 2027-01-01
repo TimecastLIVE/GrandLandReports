@@ -478,6 +478,10 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
 
     @SuppressWarnings("deprecation")
     private void sendReportLinkLine(Player p, String url, String label, boolean prominent) {
+        if (p.getName().startsWith(".")) {
+            p.sendMessage(color((prominent ? " &b&l" : " &6") + label + ": &f" + url));
+            return;
+        }
         String styled = prominent ? color(" &b&l[" + label + "]") : color(" &6&n[" + label + "]");
         TextComponent comp = new TextComponent(styled);
         comp.setClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, url));
@@ -862,6 +866,9 @@ public final class GrandLandReportsPlugin extends JavaPlugin implements Listener
         p.sendMessage(color("&8━━━━━━━━━━ &a&lLink Discord & Website &8━━━━━━━━━━"));
         p.sendMessage(color(" &fLink your Minecraft account to &9Discord &fand &6grandland.net &fin 1 click!"));
         sendReportLinkLine(p, linkUrl, "Click Here to Link Discord & Website", true);
+        if (p.getName().startsWith(".")) {
+            p.sendMessage(color(" &7(Bedrock Tip: Or run &b/discord link &7for a 4-digit code to DM the bot!)"));
+        }
         p.sendMessage(color(" &7Unlocks &eMy Dashboard&7, &eActivity Reports&7, &eLive Chat&7, &e/ask &7& &9Discord rank roles&7."));
         p.sendMessage(color(" &8(Link expires in 10 minutes · single-use)"));
         p.sendMessage(color("&8━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
